@@ -12,7 +12,7 @@ Las seis bases se mantienen en PostgreSQL local.
 
 Para la práctica de Kubernetes en un clúster local con kind, sigue la [guía Kubernetes local](docs/KUBERNETES-LOCAL.md) y el [estado y los pasos pendientes](docs/ESTADO-Y-PASOS-KUBERNETES.md). Ese entorno usa una base PostgreSQL propia dentro del clúster y publica únicamente la web en `127.0.0.1:5173`.
 
-**Proyecto final (Módulo 3): despliegue en Azure Kubernetes Service.** Guía en [docs/KUBERNETES-AKS.md](docs/KUBERNETES-AKS.md), diagrama de arquitectura en [docs/arquitectura/](docs/arquitectura/entradasya-aks.png) y guion del video en [docs/GUION-VIDEO.md](docs/GUION-VIDEO.md).
+**Proyecto final (Módulo 3): despliegue en Azure Kubernetes Service.** Guía en [docs/KUBERNETES-AKS.md](docs/KUBERNETES-AKS.md), diagrama de arquitectura en [docs/arquitectura/](docs/arquitectura/entradasya-aks.png) y guiones del video: [infraestructura](docs/GUION-VIDEO.md), [código de la app](docs/GUION-VIDEO-CODIGO.md), [DevOps](docs/GUION-VIDEO-DEVOPS.md) y [DevOps explicado fácil](docs/GUION-VIDEO-DEVOPS-FACIL.md). CI/CD automático a AKS en cada push: [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml).
 
 La [consigna del ingeniero](docs/LO_QUE_EL_INGENIERO_PIDE.md) y la [lista detallada de lo hecho y lo pendiente](docs/diegoestofalta.md) explican la diferencia entre la preparación local y la entrega final en la nube.
 
