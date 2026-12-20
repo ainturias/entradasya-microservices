@@ -1,0 +1,14 @@
+# Configuración de gitleaks (escáner de secretos) para el pipeline de CI/CD.
+# Usa todas las reglas por defecto y excluye solo falsos positivos revisados a mano:
+#   - .env.example: plantillas con textos como "CAMBIAR_POR_SECRETO...", no claves reales.
+#   - *_test.go: valores ficticios de los tests unitarios ("test-internal-key-...").
+# Las claves reales se generan al desplegar y nunca se versionan.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Plantillas .env.example y valores de prueba"
+paths = [
+  '''\.env\.example$''',
+  '''_test\.go$''',
+]

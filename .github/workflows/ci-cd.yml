@@ -1,0 +1,179 @@
+# CI/CD de EntradasYa: en cada push a main revisa, construye, publica y despliega en AKS.
+#
+#   1. scan-codigo       gitleaks: secretos en el código y en TODO el historial de git
+#   2. scan-dockerfiles  hadolint: buenas prácticas de los 8 Dockerfiles
+#   3. imagenes (x8)     build -> trivy (HIGH/CRITICAL con parche) -> SBOM -> push al ACR
+#   4. deploy            kubectl apply (Kustomize) con las imágenes nuevas -> rollout -> prueba HTTP
+#
+# Si una etapa falla, las siguientes no corren: nada sin escanear llega al registry ni al clúster.
+# Pull requests: solo escanean y construyen (no publican ni despliegan).
+#
+# Autenticación con Azure por OIDC (sin contraseñas guardadas en GitHub). Secrets del repo:
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+# Variable del repo DEPLOY_AKS = "true" habilita el despliegue (ponerla en "false" al borrar Azure).
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC para iniciar sesión en Azure sin contraseña
+
+env:
+  ACR_NAME: acrentradasyacapa8
+  RESOURCE_GROUP: rg-entradasya-aks
+  CLUSTER: aks-entradasya
+  NAMESPACE: entradasya
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ------------------------------------------------------------------ 1. Código
+  scan-codigo:
+    name: Secretos (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # todo el historial: un secreto borrado sigue en git
+      - name: gitleaks
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:latest git /repo \
+            --no-banner --redact -c /repo/.gitleaks.toml \
+            --report-format json --report-path /repo/reports/gitleaks.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporte-gitleaks
+          path: reports/
+
+  # -------------------------------------------------------------- 2. Dockerfile
+  scan-dockerfiles:
+    name: Dockerfiles (hadolint)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: hadolint en los 8 Dockerfiles
+        run: |
+          fallo=0
+          for f in server/*/Dockerfile client/Dockerfile; do
+            echo "::group::$f"
+            docker run --rm -i hadolint/hadolint:latest hadolint --failure-threshold warning - < "$f" || fallo=1
+            echo "::endgroup::"
+          done
+          exit $fallo
+
+  # ------------------------------------------------------------------ 3. Imagen
+  imagenes:
+    name: Imagen ${{ matrix.service }}
+    needs: [scan-codigo, scan-dockerfiles]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: auth,          context: server/auth }
+          - { service: events,        context: server/events }
+          - { service: orders,        context: server/orders }
+          - { service: payments,      context: server/payments }
+          - { service: tickets,       context: server/tickets }
+          - { service: notifications, context: server/notifications }
+          - { service: checkin,       context: server/checkin }
+          - { service: client,        context: client }
+    env:
+      LOCAL: entradasya/${{ matrix.service }}:ci
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Construir (sin publicar todavía)
+        run: docker build -t "$LOCAL" "${{ matrix.context }}"
+
+      - name: trivy (falla si hay HIGH o CRITICAL con parche disponible)
+        run: |
+          mkdir -p reports
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/reports":/reports \
+            aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table --output /reports/trivy-${{ matrix.service }}.txt "$LOCAL" \
+            || { cat reports/trivy-${{ matrix.service }}.txt; exit 1; }
+          cat reports/trivy-${{ matrix.service }}.txt
+
+      - name: SBOM (inventario de dependencias, CycloneDX)
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/reports":/reports \
+            aquasec/trivy:latest image --format cyclonedx --output /reports/sbom-${{ matrix.service }}.cdx.json "$LOCAL"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporte-${{ matrix.service }}
+          path: reports/
+
+      # Solo en push a main: publicar LA MISMA imagen que se escaneó, con el SHA del commit como tag.
+      - name: Iniciar sesión en Azure (OIDC)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publicar en Azure Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          az acr login --name "$ACR_NAME"
+          REMOTE="$ACR_NAME.azurecr.io/entradasya/${{ matrix.service }}:${GITHUB_SHA::7}"
+          docker tag "$LOCAL" "$REMOTE"
+          docker push "$REMOTE"
+          echo "Publicada: $REMOTE" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ 4. Deploy
+  deploy:
+    name: Desplegar en AKS
+    needs: imagenes
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_AKS == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Conectarse al clúster
+        run: az aks get-credentials -g "$RESOURCE_GROUP" -n "$CLUSTER" --overwrite-existing
+
+      # Mismos manifiestos de siempre (deploy/aks); solo cambia el tag de las imágenes.
+      # Los Secrets NO se tocan: ya existen en el clúster y nunca pasan por GitHub.
+      - name: Aplicar manifiestos con las imágenes nuevas
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          sed -i "s/newTag: \"1.0\"/newTag: \"$TAG\"/" deploy/aks/kustomization.yaml
+          kubectl kustomize deploy/aks | sed "s#ACR_LOGIN_SERVER#$ACR_NAME.azurecr.io#g" | kubectl apply -f -
+
+      - name: Esperar a que cada servicio esté listo
+        run: |
+          for d in auth events orders payments tickets notifications checkin client; do
+            kubectl -n "$NAMESPACE" rollout status "deployment/$d" --timeout=10m
+          done
+
+      - name: Prueba HTTP contra la IP pública
+        run: |
+          IP=$(kubectl -n "$NAMESPACE" get svc client -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors -o /dev/null "http://$IP/"
+          {
+            echo "### Desplegado ${GITHUB_SHA::7}"
+            echo "Web: http://$IP"
+            echo '```'
+            kubectl -n "$NAMESPACE" get pods
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
