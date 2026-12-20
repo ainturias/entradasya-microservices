@@ -1,0 +1,93 @@
+# Variante para Azure Kubernetes Service (AKS).
+# Reutiliza los manifiestos de k8s/ y cambia solo lo que difiere en la nube:
+#   - imágenes publicadas en Azure Container Registry (ACR_LOGIN_SERVER se reemplaza al desplegar)
+#   - client expuesto con un Service LoadBalancer en el puerto 80 (IP pública)
+#   - discos persistentes (PVC con la StorageClass managed-csi) en lugar de hostPath
+# Desplegar con: python scripts/k8s-aks.py deploy --acr <nombre-del-acr>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../k8s
+- tickets-pvc.yaml
+
+images:
+- name: entradasya/auth
+  newName: ACR_LOGIN_SERVER/entradasya/auth
+  newTag: "1.0"
+- name: entradasya/events
+  newName: ACR_LOGIN_SERVER/entradasya/events
+  newTag: "1.0"
+- name: entradasya/orders
+  newName: ACR_LOGIN_SERVER/entradasya/orders
+  newTag: "1.0"
+- name: entradasya/payments
+  newName: ACR_LOGIN_SERVER/entradasya/payments
+  newTag: "1.0"
+- name: entradasya/tickets
+  newName: ACR_LOGIN_SERVER/entradasya/tickets
+  newTag: "1.0"
+- name: entradasya/notifications
+  newName: ACR_LOGIN_SERVER/entradasya/notifications
+  newTag: "1.0"
+- name: entradasya/checkin
+  newName: ACR_LOGIN_SERVER/entradasya/checkin
+  newTag: "1.0"
+- name: entradasya/client
+  newName: ACR_LOGIN_SERVER/entradasya/client
+  newTag: "1.0"
+
+patches:
+# El frontend es el ÚNICO servicio con IP pública (LoadBalancer, puerto 80).
+- target:
+    kind: Service
+    name: client
+  patch: |-
+    - op: replace
+      path: /spec/type
+      value: LoadBalancer
+    - op: replace
+      path: /spec/ports
+      value:
+      - name: http
+        port: 80
+        targetPort: 5173
+# PostgreSQL: disco administrado de Azure por réplica (volumeClaimTemplates).
+# PGDATA en un subdirectorio porque el disco nuevo trae lost+found.
+- target:
+    kind: StatefulSet
+    name: postgres
+  patch: |-
+    - op: remove
+      path: /spec/template/spec/volumes/0
+    - op: add
+      path: /spec/template/spec/containers/0/env
+      value:
+      - name: PGDATA
+        value: /var/lib/postgresql/data/pgdata
+    - op: add
+      path: /spec/volumeClaimTemplates
+      value:
+      - metadata:
+          name: data
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          storageClassName: managed-csi
+          resources:
+            requests:
+              storage: 2Gi
+# Tickets: los PDF generados se guardan en un PVC.
+# Recreate evita que dos pods peleen por el mismo disco (ReadWriteOnce) al actualizar.
+- target:
+    kind: Deployment
+    name: tickets
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/volumes/0
+      value:
+        name: tickets
+        persistentVolumeClaim:
+          claimName: tickets-data
+    - op: add
+      path: /spec/strategy
+      value:
+        type: Recreate
