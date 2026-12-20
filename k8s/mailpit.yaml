@@ -37,11 +37,25 @@ spec:
         ports:
         - containerPort: 1025
         - containerPort: 8025
+        startupProbe:
+          httpGet:
+            path: /
+            port: 8025
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 30
         readinessProbe:
           httpGet:
             path: /
             port: 8025
           initialDelaySeconds: 2
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8025
           periodSeconds: 10
           timeoutSeconds: 3
           failureThreshold: 6

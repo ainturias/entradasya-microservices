@@ -27,7 +27,17 @@ Despliegue del proyecto final del Módulo 3: la aplicación corre en un clúster
 | tickets-data | PersistentVolumeClaim (managed-csi 1 Gi) | PDF de las entradas |
 | `*-config`, `postgres-credentials` | Secrets | generados al azar, nunca en git |
 
-Todos los Deployments tienen `readinessProbe` y `livenessProbe` en `/health`, además de `requests` y `limits`.
+Todos los contenedores tienen las tres sondas de salud, además de `requests` y `limits`:
+
+| Sonda | Qué hace | Configuración |
+|---|---|---|
+| `startupProbe` | Da hasta 150 s para arrancar; mientras tanto no corren las otras dos | `/health` (o `pg_isready` en PostgreSQL), cada 5 s, 30 intentos |
+| `readinessProbe` | Si falla, el pod deja de recibir tráfico del Service | `/health`, cada 10 s |
+| `livenessProbe` | Si falla varias veces, Kubernetes reinicia el contenedor | `/health`, cada 10 s, 6 intentos |
+
+Diagrama interactivo generado con [Archify](https://github.com/tt-a1i/archify) a partir del código: [arquitectura/entradasya-aks.html](arquitectura/entradasya-aks.html) (abrir en el navegador).
+
+![Arquitectura de EntradasYa en AKS](arquitectura/entradasya-aks.png)
 
 ## Archivos
 

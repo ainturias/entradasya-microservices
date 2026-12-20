@@ -37,6 +37,13 @@ spec:
         envFrom:
         - secretRef:
             name: orders-config
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8003
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 30
         readinessProbe:
           httpGet:
             path: /health

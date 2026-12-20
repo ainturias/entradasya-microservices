@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "EntradasYa en Azure Kubernetes Service (AKS)",
+    "locale": "es",
+    "output": "arch/entradasya-aks.html",
+    "quality_profile": "showcase",
+    "repository": {"url": "https://github.com/ainturias/entradasya-microservices", "revision": "e88f0c5b04340d30f10ba0b4edaa1d6baec64254"}
+  },
+  "layout": {"mode": "auto"},
+  "components": [
+    {"id": "user", "type": "external", "icon": "person", "label": "Usuario", "sublabel": "Navegador web", "sources": [{"path": "deploy/aks/kustomization.yaml", "line": 40, "end_line": 53}]},
+    {"id": "lb", "type": "cloud", "icon": "globe", "label": "Azure Load Balancer", "sublabel": "IP pública · puerto 80", "detail": "Service client de tipo LoadBalancer: el único con IP pública.", "sources": [{"path": "deploy/aks/kustomization.yaml", "line": 41, "end_line": 53}]},
+    {"id": "acr", "type": "cloud", "icon": "bucket", "label": "Azure Container Registry", "sublabel": "8 imágenes entradasya/*:1.0", "sources": [{"path": "deploy/aks/kustomization.yaml", "line": 13, "end_line": 37}, {"path": "scripts/k8s-aks.py", "line": 137}]},
+    {"id": "client", "type": "frontend", "label": "client", "sublabel": "React + Vite · proxy /api", "tag": ":5173", "detail": "Vite preview reenvía /api/<servicio> a http://<servicio>:<puerto> dentro del clúster.", "sources": [{"path": "client/vite.config.ts", "line": 21, "end_line": 35}, {"path": "k8s/client.yaml", "line": 17, "end_line": 62}]},
+    {"id": "auth", "type": "security", "label": "auth", "sublabel": "Node · login y JWT", "tag": ":8001", "sources": [{"path": "k8s/auth.yaml", "line": 1, "end_line": 61}]},
+    {"id": "events", "type": "backend", "label": "events", "sublabel": "FastAPI · eventos", "tag": ":8002", "sources": [{"path": "k8s/events.yaml", "line": 1, "end_line": 61}]},
+    {"id": "orders", "type": "backend", "label": "orders", "sublabel": ".NET · orquesta la compra", "tag": ":8003", "sources": [{"path": "k8s/orders.yaml", "line": 1, "end_line": 61}, {"path": "scripts/k8s-aks.py", "line": 28}]},
+    {"id": "payments", "type": "backend", "label": "payments", "sublabel": "Go · pago simulado", "tag": ":8004", "sources": [{"path": "k8s/payments.yaml", "line": 1, "end_line": 61}]},
+    {"id": "tickets", "type": "backend", "label": "tickets", "sublabel": "FastAPI · PDF con QR", "tag": ":8005", "sources": [{"path": "k8s/tickets.yaml", "line": 17, "end_line": 79}]},
+    {"id": "notifications", "type": "backend", "label": "notifications", "sublabel": "Node · correos", "tag": ":8006", "sources": [{"path": "k8s/notifications.yaml", "line": 1, "end_line": 61}]},
+    {"id": "checkin", "type": "backend", "label": "checkin", "sublabel": "Go · control de acceso", "tag": ":8007", "sources": [{"path": "k8s/checkin.yaml", "line": 1, "end_line": 61}, {"path": "scripts/k8s-aks.py", "line": 29}]},
+    {"id": "postgres", "type": "database", "label": "PostgreSQL 16", "sublabel": "StatefulSet · 6 bases · disco 2Gi", "detail": "Una base por servicio: auth, events, orders, payments, tickets y checkin. Disco administrado managed-csi.", "sources": [{"path": "k8s/postgres.yaml", "line": 36, "end_line": 97}, {"path": "deploy/aks/kustomization.yaml", "line": 54, "end_line": 77}]},
+    {"id": "pvc", "type": "database", "icon": "doc", "label": "PVC tickets-data", "sublabel": "Disco 1Gi · PDFs de entradas", "sources": [{"path": "deploy/aks/tickets-pvc.yaml", "line": 1, "end_line": 11}, {"path": "deploy/aks/kustomization.yaml", "line": 78, "end_line": 93}]},
+    {"id": "mailpit", "type": "external", "icon": "mail", "label": "Mailpit", "sublabel": "SMTP de prueba · :1025", "sources": [{"path": "k8s/mailpit.yaml", "line": 1, "end_line": 52}]},
+    {"id": "secrets", "type": "security", "icon": "key", "label": "Kubernetes Secrets", "sublabel": "<servicio>-config · claves al azar", "sources": [{"path": "k8s/tickets.yaml", "line": 37, "end_line": 39}, {"path": "scripts/k8s-aks.py", "line": 84, "end_line": 108}]}
+  ],
+  "boundaries": [
+    {"kind": "region", "label": "Clúster AKS · namespace entradasya", "wraps": ["client", "auth", "events", "orders", "payments", "tickets", "notifications", "checkin", "postgres", "pvc", "mailpit", "secrets"]},
+    {"kind": "security-group", "label": "Red interna · Services ClusterIP", "wraps": ["auth", "events", "orders", "payments", "tickets", "notifications", "checkin", "postgres", "pvc", "mailpit"]}
+  ],
+  "connections": [
+    {"from": "user", "to": "lb", "label": "HTTP :80", "variant": "emphasis", "citations": [{"path": "deploy/aks/kustomization.yaml", "line": 48, "end_line": 53}]},
+    {"from": "lb", "to": "client", "label": "80 → 5173", "variant": "emphasis", "citations": [{"path": "deploy/aks/kustomization.yaml", "line": 51, "end_line": 53}]},
+    {"from": "client", "to": "auth", "label": "/api/auth", "variant": "security", "citations": [{"path": "client/vite.config.ts", "line": 7}, {"path": "scripts/k8s-aks.py", "line": 27}]},
+    {"from": "client", "to": "events", "label": "/api/events", "citations": [{"path": "client/vite.config.ts", "line": 8}]},
+    {"from": "client", "to": "orders", "label": "/api/orders · comprar", "variant": "emphasis", "citations": [{"path": "client/vite.config.ts", "line": 9}]},
+    {"from": "client", "to": "tickets", "label": "/api/tickets", "citations": [{"path": "client/vite.config.ts", "line": 10}]},
+    {"from": "client", "to": "checkin", "label": "/api/checkin", "citations": [{"path": "client/vite.config.ts", "line": 11}]},
+    {"from": "orders", "to": "events", "label": "reservar cupo", "citations": [{"path": "scripts/k8s-aks.py", "line": 28}]},
+    {"from": "orders", "to": "payments", "label": "cobrar", "variant": "emphasis", "detail": "Tarjeta 4242 aprueba; terminada en 0000 rechaza y la orden no se paga.", "citations": [{"path": "scripts/k8s-aks.py", "line": 28}]},
+    {"from": "orders", "to": "tickets", "label": "emitir entrada", "variant": "emphasis", "citations": [{"path": "scripts/k8s-aks.py", "line": 28}]},
+    {"from": "orders", "to": "notifications", "label": "avisar compra", "citations": [{"path": "scripts/k8s-aks.py", "line": 28}]},
+    {"from": "checkin", "to": "tickets", "label": "validar QR", "detail": "Un segundo escaneo del mismo QR se rechaza como ya_utilizada.", "citations": [{"path": "scripts/k8s-aks.py", "line": 29}]},
+    {"from": "notifications", "to": "mailpit", "label": "SMTP :1025", "citations": [{"path": "scripts/k8s-aks.py", "line": 103, "end_line": 104}]},
+    {"from": "tickets", "to": "pvc", "label": "guarda PDF", "citations": [{"path": "k8s/tickets.yaml", "line": 72, "end_line": 74}]},
+    {"from": "orders", "to": "postgres", "label": "orders_db", "variant": "emphasis", "detail": "Cada servicio con datos usa su propia base y usuario: auth, events, orders, payments, tickets y checkin.", "citations": [{"path": "scripts/k8s-aks.py", "line": 99, "end_line": 101}]},
+    {"from": "auth", "to": "postgres", "label": "auth_db", "citations": [{"path": "scripts/k8s-aks.py", "line": 99, "end_line": 101}]},
+    {"from": "tickets", "to": "postgres", "label": "tickets_db", "citations": [{"path": "scripts/k8s-aks.py", "line": 99, "end_line": 101}]},
+    {"from": "acr", "to": "client", "label": "pull de imágenes", "variant": "dashed", "detail": "Los 8 Deployments bajan su imagen del ACR; AKS tiene permiso con --attach-acr.", "citations": [{"path": "deploy/aks/kustomization.yaml", "line": 13, "end_line": 37}]},
+    {"from": "secrets", "to": "orders", "label": "envFrom", "variant": "dashed", "detail": "Cada Deployment carga su Secret <servicio>-config; no hay contraseñas en el YAML.", "citations": [{"path": "k8s/tickets.yaml", "line": 37, "end_line": 39}]}
+  ],
+  "cards": [
+    {"dot": "rose", "title": "Solo el frontend sale a Internet", "items": ["client es el único Service LoadBalancer; las APIs, PostgreSQL y Mailpit son ClusterIP.", "El navegador nunca llama a las APIs directo: pasa por el proxy /api del client."]},
+    {"dot": "emerald", "title": "Lo que persiste", "items": ["PostgreSQL guarda las 6 bases en un disco de Azure (StatefulSet).", "Los PDF de las entradas quedan en el PVC tickets-data aunque el pod se reinicie."]}
+  ]
+}
