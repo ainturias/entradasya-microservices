@@ -91,6 +91,26 @@ Correos (Mailpit, sin exponerlo a Internet):
 kubectl port-forward -n entradasya svc/mailpit 8025:8025   # http://localhost:8025
 ```
 
+## CI/CD automático (GitHub Actions)
+
+Cada `git push` a `main` ejecuta [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml):
+
+```
+push a main
+  ├─ 1. gitleaks ........ secretos en el código y en todo el historial de git
+  ├─ 2. hadolint ........ buenas prácticas de los 8 Dockerfiles
+  ├─ 3. imágenes (x8) ... docker build → trivy (HIGH/CRITICAL con parche) → SBOM → push al ACR con el SHA del commit
+  └─ 4. deploy .......... kubectl apply (Kustomize) con los tags nuevos → rollout status → prueba HTTP a la IP pública
+```
+
+- Si una etapa falla, las siguientes no corren: **nada sin escanear llega al registry ni al clúster**.
+- En un *pull request* solo se escanea y se construye.
+- **Sin contraseñas en GitHub:** el pipeline inicia sesión en Azure con **OIDC** (identidad `gh-entradasya-cicd`, solo con los roles `AcrPush` sobre el ACR y `Azure Kubernetes Service Cluster User Role` sobre el clúster). Secrets del repo: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` y `AZURE_SUBSCRIPTION_ID`.
+- Los Secrets de la app (contraseñas de las bases, JWT) **no pasan por GitHub**: ya existen en el clúster y el pipeline no los toca.
+- La variable del repo `DEPLOY_AKS=true` habilita el despliegue. **Ponerla en `false` al borrar los recursos de Azure**, para que el pipeline no falle al no encontrar el clúster.
+- Hallazgos de trivy corregidos para que el pipeline pase: se quitaron npm, corepack y el compilador de TypeScript de las imágenes Node, y pip y setuptools de las imágenes Python; además se fijó `Microsoft.Bcl.Cryptography` 10.0.16 en orders. Quedan vulnerabilidades **sin parche publicado** en la base Debian (por ejemplo, en payments); el pipeline las informa en el reporte pero no bloquea por ellas (`--ignore-unfixed`).
+- Falsos positivos de gitleaks (plantillas `.env.example` y valores de tests) excluidos y justificados en [`.gitleaks.toml`](../.gitleaks.toml).
+
 ## Comandos útiles para la demo
 
 ```bash
